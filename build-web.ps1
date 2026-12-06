@@ -19,6 +19,6 @@ if ($LASTEXITCODE) { throw 'Bundled C mod build failed' }
 if ($LASTEXITCODE) { throw "WASM build failed ($LASTEXITCODE)" }
 Copy-Item -LiteralPath (Join-Path $here 'web/index.html'),(Join-Path $here 'web/game.js') -Destination $out
 
-Copy-Item -LiteralPath (Join-Path $here 'android/gpu.js'),(Join-Path $here 'android/gpu.frag'),(Join-Path $here 'android/gpu_resolve.frag') -Destination $out
+Copy-Item -LiteralPath (Join-Path $here 'web/gpu.js'),(Join-Path $here 'web/gpu.frag'),(Join-Path $here 'web/gpu_resolve.frag') -Destination $out
 
 Copy-Item -LiteralPath (Join-Path $here 'vendor/wamr/LICENSE') -Destination (Join-Path $out 'WAMR-LICENSE.txt')

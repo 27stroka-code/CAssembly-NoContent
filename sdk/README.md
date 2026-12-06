@@ -4,7 +4,7 @@
 
 1. Install Python 3 and Zig 0.15.2 on your development machine. Open template.c in your editor and put ca_mod.h next to it or add the SDK directory to the editor's include paths.
 2. Run `python build_mod.py --std c99 template.c -o my-mod.wasm` from the SDK directory. Use `--std c11` for C11 or `--zig` to specify a compiler path.
-3. On desktop, copy my-mod.wasm into mods and select it from **Mods** or pass `--mod mods/my-mod.wasm`. On Web and Android, select the same compiled file in the mod picker.
+3. On desktop, copy my-mod.wasm into mods and select it from **Mods** or pass `--mod mods/my-mod.wasm`. On Web, select the same compiled file in the mod picker.
 
 Include ca_mod.h, use `CA_MOD()`, and define `void ca_setup(void)`. Add `ca_tick` and `ca_contact` as needed. The header connects standard C to the WebAssembly ABI. Mods can use functions, structs, arrays, pointers, and floating-point arithmetic. The runtime supports freestanding C with basic memory helpers and provides no OS access or full standard library.
 
@@ -16,7 +16,7 @@ Include ca_mod.h, use `CA_MOD()`, and define `void ca_setup(void)`. Add `ca_tick
 | `ca_tick` | After the built-in physics step, 120 times per second. |
 | `ca_contact` | After `ca_tick`, once per affected box per step. The contact mask combines floor, ceiling, and wall contacts. |
 
-Desktop and Android saves include the mod's memory, so objects and C variables are available after restoring a session. Contact callbacks report velocity after collision handling. The vertical component has already been set to zero on a floor impact.
+Desktop saves include the mod's memory, so objects and C variables are available after restoring a session. Contact callbacks report velocity after collision handling. The vertical component has already been set to zero on a floor impact.
 
 ## API
 
@@ -33,7 +33,7 @@ Desktop and Android saves include the mod's memory, so objects and C variables a
 | `ca_map_property(property)`, `ca_map_param(name)` | Read the room width, height, and depth in centimeters, the ceiling flag, the light level in percent, or a map-defined parameter. |
 | `ca_request_gpu()` | Requests hardware rendering from `ca_setup`. Availability depends on the backend and game settings. |
 
-A desktop map consists of maps/name.map and maps/name.wasm. Copy examples/crate_yard.map and compile examples/crate_yard.c to get started. MAP-ROOM defines width, height, depth, ceiling, and light level. MAP-PARAM defines a parameter's name, minimum, maximum, and default. To launch the example with nine crates and an extra light, run `CAssembly.exe --play --map crate_yard --param CRATES=9 --param EXTRA_LIGHT=1`. Web and Android load mods into the base room.
+A desktop map consists of maps/name.map and maps/name.wasm. Copy examples/crate_yard.map and compile examples/crate_yard.c to get started. MAP-ROOM defines width, height, depth, ceiling, and light level. MAP-PARAM defines a parameter's name, minimum, maximum, and default. To launch the example with nine crates and an extra light, run `CAssembly.exe --play --map crate_yard --param CRATES=9 --param EXTRA_LIGHT=1`. Web builds load mods into the base room.
 
 ## Errors and limits
 

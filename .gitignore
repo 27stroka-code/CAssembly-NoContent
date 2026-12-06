@@ -5,3 +5,5 @@ __pycache__/
 /settings.ca*
 /session-*.ca*
 /cassembly-errors.log
+/android/
+/build-android.py
