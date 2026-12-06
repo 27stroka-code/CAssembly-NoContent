@@ -70,8 +70,11 @@ def resolve_shader(source):
 lines = []
 for name, path, convert in (("scene", "web/gpu.frag", scene_shader),
                             ("resolve", "web/gpu_resolve.frag", resolve_shader)):
-    source = convert(compatible(Path(path).read_text(encoding="utf-8")))
-    lines.append(f"static const char {name}_source[] =")
-    lines.extend(json.dumps(line+"\n") for line in source.splitlines())
-    lines.append(";")
+    web = Path(path).read_text(encoding="utf-8")
+    modern = "\n".join(line.replace("highp ", "") for line in web.splitlines()
+                       if not line.startswith("precision ")).replace("#version 300 es", "#version 330 core")
+    for suffix, source in (("", convert(compatible(web))), ("_gl3", modern)):
+        lines.append(f"static const char {name}_source{suffix}[] =")
+        lines.extend(json.dumps(line+"\n") for line in source.splitlines())
+        lines.append(";")
 Path("build/gl_shaders.h").write_text("\n".join(lines)+"\n", encoding="ascii")

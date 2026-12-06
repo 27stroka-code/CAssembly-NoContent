@@ -153,6 +153,7 @@ static int gpu_active,gpu_failed;
 
 static void setup_renderer(void){
     gpu_active=gpu_failed=0;
+    gpu_select_version(options.gpu_mod==2?3:2);
 }
 
 static float last_render_ms;
@@ -572,7 +573,7 @@ int wmain(int argc,wchar_t **wide){
         int action=interactive?menu(&options,1):next;
         if(action==FA_EXIT || action==FA_BAD)return action==FA_EXIT?0:2;
         prepare_game();
-        if(action==FA_TEST)return self_test();
+        if(action==FA_TEST){setup_renderer();return self_test();}
         int use_slot=action==FA_PLAY && !explicit_mod;
         int restored=use_slot?load_session(options.slot,&scene,&player):0;
         if(restored>0)render_reset_history();

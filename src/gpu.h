@@ -33,5 +33,6 @@ void gpu_reset_history(void);
 int gpu_draw_scaled(const Scene *scene,const Player *player,uint32_t *pixels,int w,int h,
                     const RenderOptions *options,float previous_ms);
 int gpu_source_height(void);
+void gpu_select_version(int version);
 void gpu_close(void);
 const char *gpu_description(void);

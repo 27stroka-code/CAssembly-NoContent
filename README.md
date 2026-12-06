@@ -4,7 +4,7 @@ CAssembly is a compact NoContent sandbox with C99/C11 mods. Settings are stored 
 
 ## Run the game
 
-- **Windows.** Extract the whole archive and run CAssembly.exe from the extracted directory. Use the number keys to navigate the menu. Under **Settings → Renderer**, select Auto, CPU, or GPU (OpenGL 2.1). The GPU path uses GLSL 1.20 and requires framebuffer object support and at least two draw buffers. If the driver cannot run it, the game falls back to CPU rendering. To start with a specific mod, run `CAssembly.exe --play --mod mods/first-room.wasm`.
+- **Windows.** Extract the whole archive and run CAssembly.exe from the extracted directory. Use the number keys to navigate the menu. Under **Settings → Renderer**, select Auto, CPU, GPU (OpenGL 2.1), or GPU (OpenGL 3.3). The 2.1 path uses GLSL 1.20 and requires framebuffer object support and at least two draw buffers. The 3.3 path uses uniform buffers and GLSL 3.30. If the selected backend cannot start, the game falls back to CPU rendering. To start with a specific mod, run `CAssembly.exe --play --mod mods/first-room.wasm`.
 - **Linux.** Extract the archive and run `./CAssembly` from its directory. Interactive play uses the system framebuffer.
 - **Web.** Serve the extracted Web archive over HTTP or HTTPS and open index.html. Use **Load mod (.wasm)** to select a compiled mod.
 - **Android.** Install the APK and open **Mods** to select a compiled mod.
