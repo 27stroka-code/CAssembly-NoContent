@@ -367,7 +367,7 @@ static int self_test(void) {
         uint32_t cpu[240*135];
         memcpy(cpu,framebuffer,sizeof cpu);
         int ok=gpu_draw(&bundled,&p,framebuffer,240,135);
-        test(ok,&passed,f,"hardware Direct3D 11 compute dispatch and readback");
+        test(ok,&passed,f,"hardware OpenGL draw and readback");
         if(ok){
             unsigned mismatches=0;
             for(int i=0;i<240*135;i++)for(int shift=0;shift<24;shift+=8)

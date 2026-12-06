@@ -1,189 +1,279 @@
-#define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <d3d11.h>
+#include <GL/gl.h>
+#include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include "gpu.h"
-#include "gpu_cs.h"
-#include "gpu_resolve_cs.h"
+#include "gl_shaders.h"
 
-typedef HRESULT (WINAPI *CreateDeviceFn)(IDXGIAdapter*,D3D_DRIVER_TYPE,HMODULE,UINT,
-    const D3D_FEATURE_LEVEL*,UINT,UINT,ID3D11Device**,D3D_FEATURE_LEVEL*,ID3D11DeviceContext**);
+#define GL_PROCS(X) \
+    X(GLuint, CreateShader, (GLenum)) \
+    X(void, ShaderSource, (GLuint, GLsizei, const char *const*, const GLint*)) \
+    X(void, CompileShader, (GLuint)) \
+    X(void, GetShaderiv, (GLuint, GLenum, GLint*)) \
+    X(void, GetShaderInfoLog, (GLuint, GLsizei, GLsizei*, char*)) \
+    X(void, DeleteShader, (GLuint)) \
+    X(GLuint, CreateProgram, (void)) \
+    X(void, AttachShader, (GLuint, GLuint)) \
+    X(void, LinkProgram, (GLuint)) \
+    X(void, GetProgramiv, (GLuint, GLenum, GLint*)) \
+    X(void, GetProgramInfoLog, (GLuint, GLsizei, GLsizei*, char*)) \
+    X(void, UseProgram, (GLuint)) \
+    X(GLint, GetUniformLocation, (GLuint, const char*)) \
+    X(void, Uniform1i, (GLint, GLint)) \
+    X(GLuint, GetUniformBlockIndex, (GLuint, const char*)) \
+    X(void, UniformBlockBinding, (GLuint, GLuint, GLuint)) \
+    X(void, GenBuffers, (GLsizei, GLuint*)) \
+    X(void, BindBuffer, (GLenum, GLuint)) \
+    X(void, BufferData, (GLenum, ptrdiff_t, const void*, GLenum)) \
+    X(void, BindBufferBase, (GLenum, GLuint, GLuint)) \
+    X(void, GenFramebuffers, (GLsizei, GLuint*)) \
+    X(void, BindFramebuffer, (GLenum, GLuint)) \
+    X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
+    X(GLenum, CheckFramebufferStatus, (GLenum)) \
+    X(void, DrawBuffers, (GLsizei, const GLenum*)) \
+    X(void, ActiveTexture, (GLenum)) \
+    X(void, GenVertexArrays, (GLsizei, GLuint*)) \
+    X(void, BindVertexArray, (GLuint))
+#define DECLARE(result, name, args) static result (APIENTRY *p##name) args;
+GL_PROCS(DECLARE)
+#undef DECLARE
 
-typedef struct {
-    ID3D11Texture2D *texture;
-    ID3D11UnorderedAccessView *uav;
-    ID3D11ShaderResourceView *srv;
-} GpuTarget;
+enum {
+    VERTEX_SHADER=0x8B31, FRAGMENT_SHADER=0x8B30, COMPILE_STATUS=0x8B81,
+    LINK_STATUS=0x8B82, UNIFORM_BUFFER=0x8A11, STREAM_DRAW=0x88E0,
+    FRAMEBUFFER=0x8D40, FRAMEBUFFER_COMPLETE=0x8CD5, COLOR0=0x8CE0,
+    TEXTURE0=0x84C0, RGBA8=0x8058, R32F=0x822E, SRGB8_ALPHA8=0x8C43,
+    TEXTURE_MAX_LEVEL=0x813D, BGRA=0x80E1
+};
 
 static struct {
-    HMODULE library;
-    ID3D11Device *device;
-    ID3D11DeviceContext *context;
-    ID3D11ComputeShader *shader,*resolve;
-    ID3D11Buffer *constants,*resolve_constants;
-    ID3D11ShaderResourceView *texture,*room_texture;
-    ID3D11SamplerState *room_sampler;
-    GpuTarget result,depth[2],history[2];
-    ID3D11Texture2D *readback;
+    HWND window;
+    HDC dc;
+    HGLRC context;
+    GLuint scene,resolve,fbo,ubo,vao;
+    GLuint concrete,room,color,depth[2],history[2];
     int width,height,sw,sh,back,scaling,failed;
-} gpu;
-static const char *description;
+} gl;
+static char error[512];
 
-#define RELEASE(x) do{if(x){IUnknown_Release((IUnknown*)(x));x=NULL;}}while(0)
-
-static void release_target(GpuTarget *target){
-    RELEASE(target->uav);RELEASE(target->srv);RELEASE(target->texture);
-}
-static void release_targets(void){
-    release_target(&gpu.result);
-    for(int i=0;i<2;i++){release_target(&gpu.depth[i]);release_target(&gpu.history[i]);}
-    RELEASE(gpu.readback);
-}
+const char *gpu_description(void){return error[0]?error:"hardware OpenGL 3.3";}
 
 void gpu_close(void){
-    if(gpu.context)ID3D11DeviceContext_ClearState(gpu.context);
-    release_targets();
+    if(gl.context){wglMakeCurrent(NULL,NULL);wglDeleteContext(gl.context);}
+    if(gl.dc)ReleaseDC(gl.window,gl.dc);
+    if(gl.window)DestroyWindow(gl.window);
+    memset(&gl,0,sizeof gl);
     gpu_reset_history();
-    RELEASE(gpu.resolve);RELEASE(gpu.resolve_constants);
-    RELEASE(gpu.room_sampler);RELEASE(gpu.room_texture);
-    RELEASE(gpu.texture);RELEASE(gpu.constants);RELEASE(gpu.shader);
-    RELEASE(gpu.context);RELEASE(gpu.device);
-    if(gpu.library)FreeLibrary(gpu.library);
-    memset(&gpu,0,sizeof gpu);
 }
 
-const char *gpu_description(void){return description?description:"hardware Direct3D 11";}
+static GLuint shader(GLenum type,const char *source){
+    const GLuint id=pCreateShader(type);
+    pShaderSource(id,1,&source,NULL);
+    pCompileShader(id);
+    GLint ok=0;
+    pGetShaderiv(id,COMPILE_STATUS,&ok);
+    if(ok)return id;
+    pGetShaderInfoLog(id,sizeof error,NULL,error);
+    pDeleteShader(id);
+    return 0;
+}
 
-static int init(const float *texture){
-    gpu.library=LoadLibraryW(L"d3d11.dll");
-    if(!gpu.library)return 0;
-    CreateDeviceFn create=(CreateDeviceFn)GetProcAddress(gpu.library,"D3D11CreateDevice");
-    const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
-    if(!create || FAILED(create(NULL,D3D_DRIVER_TYPE_HARDWARE,NULL,0,&level,1,D3D11_SDK_VERSION,
-                                &gpu.device,NULL,&gpu.context)))return 0;
-    if(FAILED(ID3D11Device_CreateComputeShader(gpu.device,fa_gpu_cs,sizeof fa_gpu_cs,NULL,&gpu.shader)))return 0;
-    if(FAILED(ID3D11Device_CreateComputeShader(gpu.device,fa_gpu_resolve_cs,sizeof fa_gpu_resolve_cs,NULL,&gpu.resolve)))return 0;
-    const D3D11_BUFFER_DESC resolve={sizeof(GpuResolve),D3D11_USAGE_DEFAULT,D3D11_BIND_CONSTANT_BUFFER,0,0,0};
-    if(FAILED(ID3D11Device_CreateBuffer(gpu.device,&resolve,NULL,&gpu.resolve_constants)))return 0;
-    const D3D11_BUFFER_DESC constants={sizeof(GpuFrame),D3D11_USAGE_DEFAULT,D3D11_BIND_CONSTANT_BUFFER,0,0,0};
-    if(FAILED(ID3D11Device_CreateBuffer(gpu.device,&constants,NULL,&gpu.constants)))return 0;
-    const D3D11_TEXTURE2D_DESC desc={128,128,1,1,DXGI_FORMAT_R32_FLOAT,{1,0},
-                                     D3D11_USAGE_IMMUTABLE,D3D11_BIND_SHADER_RESOURCE,0,0};
-    const D3D11_SUBRESOURCE_DATA data={texture,128*sizeof(float),0};
-    ID3D11Texture2D *concrete=NULL;
-    if(FAILED(ID3D11Device_CreateTexture2D(gpu.device,&desc,&data,&concrete)))return 0;
-    HRESULT hr=ID3D11Device_CreateShaderResourceView(gpu.device,(ID3D11Resource*)concrete,NULL,&gpu.texture);
-    ID3D11Texture2D_Release(concrete);
-    if(FAILED(hr))return 0;
-    const D3D11_TEXTURE2D_DESC room_desc={512,512,10,1,DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,{1,0},
-                                         D3D11_USAGE_IMMUTABLE,D3D11_BIND_SHADER_RESOURCE,0,0};
-    D3D11_SUBRESOURCE_DATA levels[10];
-    const uint32_t *texels=room_concrete_atlas();
-    for(unsigned i=0,size=512;i<10;i++,size>>=1){
-        levels[i]=(D3D11_SUBRESOURCE_DATA){texels,size*sizeof *texels,0};
-        texels+=size*size;
+static GLuint program(const char *fragment,const char *block){
+    static const char vertex[]="#version 330 core\n"
+        "void main(){vec2 pos=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
+        "gl_Position=vec4(pos*2.0-1.0,0.0,1.0);}";
+    const GLuint vs=shader(VERTEX_SHADER,vertex);
+    if(!vs)return 0;
+    const GLuint fs=shader(FRAGMENT_SHADER,fragment);
+    if(!fs){pDeleteShader(vs);return 0;}
+    const GLuint id=pCreateProgram();
+    pAttachShader(id,vs);
+    pAttachShader(id,fs);
+    pLinkProgram(id);
+    pDeleteShader(vs);
+    pDeleteShader(fs);
+    GLint ok=0;
+    pGetProgramiv(id,LINK_STATUS,&ok);
+    if(!ok){pGetProgramInfoLog(id,sizeof error,NULL,error);return 0;}
+    const GLuint index=pGetUniformBlockIndex(id,block);
+    if(index==(GLuint)-1){snprintf(error,sizeof error,"OpenGL uniform block %s missing",block);return 0;}
+    pUniformBlockBinding(id,index,0);
+    return id;
+}
+
+static void bind_texture(unsigned unit,GLuint texture){
+    pActiveTexture(TEXTURE0+unit);
+    glBindTexture(GL_TEXTURE_2D,texture);
+}
+
+static GLuint texture(GLint filter,GLint wrap){
+    GLuint id;
+    glGenTextures(1,&id);
+    bind_texture(0,id);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,filter);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,filter);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,wrap);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,wrap);
+    return id;
+}
+
+static int init(const float *concrete){
+    snprintf(error,sizeof error,"Could not initialize hardware OpenGL 3.3");
+    static const char class_name[]="CAssemblyOpenGLContext";
+    const HINSTANCE instance=GetModuleHandleA(NULL);
+    WNDCLASSA window_class={0};
+    window_class.style=CS_OWNDC;
+    window_class.lpfnWndProc=DefWindowProcA;
+    window_class.hInstance=instance;
+    window_class.lpszClassName=class_name;
+    if(!RegisterClassA(&window_class) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return 0;
+    gl.window=CreateWindowExA(0,class_name,"",WS_POPUP,0,0,1,1,NULL,NULL,instance,NULL);
+    if(!gl.window)return 0;
+    gl.dc=GetDC(gl.window);
+    if(!gl.dc)return 0;
+    PIXELFORMATDESCRIPTOR descriptor={0};
+    descriptor.nSize=sizeof descriptor;
+    descriptor.nVersion=1;
+    descriptor.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL;
+    descriptor.iPixelType=PFD_TYPE_RGBA;
+    descriptor.cColorBits=32;
+    const int format=ChoosePixelFormat(gl.dc,&descriptor);
+    if(!format || !SetPixelFormat(gl.dc,format,&descriptor))return 0;
+    gl.context=wglCreateContext(gl.dc);
+    if(!gl.context || !wglMakeCurrent(gl.dc,gl.context))return 0;
+    int major=0,minor=0;
+    const char *version=(const char*)glGetString(GL_VERSION);
+    if(!version || sscanf(version,"%d.%d",&major,&minor)!=2 || major<3 || (major==3 && minor<3))return 0;
+#define LOAD(result,name,args) do{ \
+        const PROC address=wglGetProcAddress("gl" #name); \
+        if((uintptr_t)address<=3 || (uintptr_t)address==UINTPTR_MAX)return 0; \
+        p##name=(result (APIENTRY *)args)address; \
+    }while(0);
+    GL_PROCS(LOAD)
+#undef LOAD
+    gl.scene=program(scene_source,"Frame");
+    if(!gl.scene)return 0;
+    gl.resolve=program(resolve_source,"Resolve");
+    if(!gl.resolve)return 0;
+    pGenFramebuffers(1,&gl.fbo);
+    pGenBuffers(1,&gl.ubo);
+    pGenVertexArrays(1,&gl.vao);
+    pBindVertexArray(gl.vao);
+    pBindBuffer(UNIFORM_BUFFER,gl.ubo);
+    pBindBufferBase(UNIFORM_BUFFER,0,gl.ubo);
+    pUseProgram(gl.scene);
+    pUniform1i(pGetUniformLocation(gl.scene,"concrete"),0);
+    pUniform1i(pGetUniformLocation(gl.scene,"roomConcrete"),1);
+    pUseProgram(gl.resolve);
+    const char *inputs[]={"source","depth","history","oldDepth"};
+    for(int i=0;i<4;i++)pUniform1i(pGetUniformLocation(gl.resolve,inputs[i]),i);
+    gl.concrete=texture(GL_NEAREST,GL_REPEAT);
+    glTexImage2D(GL_TEXTURE_2D,0,R32F,128,128,0,GL_RED,GL_FLOAT,concrete);
+    gl.room=texture(GL_LINEAR,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,TEXTURE_MAX_LEVEL,9);
+    const uint32_t *pixels=room_concrete_atlas();
+    for(int level=0,size=512;level<10;level++,size/=2){
+        glTexImage2D(GL_TEXTURE_2D,level,SRGB8_ALPHA8,size,size,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+        pixels+=size*size;
     }
-    if(FAILED(ID3D11Device_CreateTexture2D(gpu.device,&room_desc,levels,&concrete)))return 0;
-    hr=ID3D11Device_CreateShaderResourceView(gpu.device,(ID3D11Resource*)concrete,NULL,&gpu.room_texture);
-    ID3D11Texture2D_Release(concrete);
-    if(FAILED(hr))return 0;
-    D3D11_SAMPLER_DESC sampler={0};
-    sampler.Filter=D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-    sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D11_TEXTURE_ADDRESS_WRAP;
-    sampler.ComparisonFunc=D3D11_COMPARISON_NEVER;
-    sampler.MaxLOD=9;
-    return SUCCEEDED(ID3D11Device_CreateSamplerState(gpu.device,&sampler,&gpu.room_sampler));
+    glDisable(GL_DITHER);
+    return glGetError()==GL_NO_ERROR;
 }
 
-static int create_target(int w,int h,GpuTarget *out,int readable){
-    const D3D11_TEXTURE2D_DESC desc={(UINT)w,(UINT)h,1,1,DXGI_FORMAT_R32_UINT,{1,0},
-        D3D11_USAGE_DEFAULT,D3D11_BIND_UNORDERED_ACCESS|(readable?D3D11_BIND_SHADER_RESOURCE:0),0,0};
-    ID3D11Device *device=gpu.device;
-    if(FAILED(ID3D11Device_CreateTexture2D(device,&desc,NULL,&out->texture)) ||
-       FAILED(ID3D11Device_CreateUnorderedAccessView(device,(ID3D11Resource*)out->texture,NULL,&out->uav)))return 0;
-    return !readable || SUCCEEDED(ID3D11Device_CreateShaderResourceView(
-        device,(ID3D11Resource*)out->texture,NULL,&out->srv));
+static GLuint target(int w,int h,GLint filter){
+    const GLuint id=texture(filter,0x812F); /* GL_CLAMP_TO_EDGE */
+    glTexImage2D(GL_TEXTURE_2D,0,RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    return id;
 }
 
 static int resize(int w,int h,int sw,int sh,int scaling){
-    if(w==gpu.width && h==gpu.height && sw==gpu.sw && sh==gpu.sh && scaling==gpu.scaling)return 1;
-    release_targets();
-    if(!create_target(sw,sh,&gpu.result,scaling))return 0;
-    if(scaling)for(int i=0;i<2;i++)
-        if(!create_target(sw,sh,&gpu.depth[i],1) || !create_target(w,h,&gpu.history[i],1))return 0;
-    const D3D11_TEXTURE2D_DESC staging={(UINT)w,(UINT)h,1,1,DXGI_FORMAT_R32_UINT,{1,0},
-        D3D11_USAGE_STAGING,0,D3D11_CPU_ACCESS_READ,0};
-    if(FAILED(ID3D11Device_CreateTexture2D(gpu.device,&staging,NULL,&gpu.readback)))return 0;
-    gpu.width=w;gpu.height=h;gpu.sw=sw;gpu.sh=sh;gpu.scaling=scaling;
+    if(gl.width==w && gl.height==h && gl.sw==sw && gl.sh==sh && gl.scaling==scaling)return 0;
+    glDeleteTextures(1,&gl.color);
+    glDeleteTextures(2,gl.depth);
+    glDeleteTextures(2,gl.history);
+    memset(gl.depth,0,sizeof gl.depth);
+    memset(gl.history,0,sizeof gl.history);
+    gl.color=target(sw,sh,GL_LINEAR);
+    if(scaling)for(int i=0;i<2;i++){
+        gl.depth[i]=target(sw,sh,GL_NEAREST);
+        gl.history[i]=target(w,h,GL_LINEAR);
+    }
+    gl.width=w;gl.height=h;gl.sw=sw;gl.sh=sh;gl.scaling=scaling;gl.back=0;
     return 1;
+}
+
+static int attachments(GLuint color,GLuint depth){
+    const GLenum draw[]={COLOR0,COLOR0+1};
+    pFramebufferTexture2D(FRAMEBUFFER,COLOR0,GL_TEXTURE_2D,color,0);
+    pFramebufferTexture2D(FRAMEBUFFER,COLOR0+1,GL_TEXTURE_2D,depth,0);
+    pDrawBuffers(depth?2:1,draw);
+    return pCheckFramebufferStatus(FRAMEBUFFER)==FRAMEBUFFER_COMPLETE;
 }
 
 static int draw(const Scene *scene,const Player *player,uint32_t *pixels,int w,int h,
                 const RenderOptions *options,float previous_ms){
-    if(gpu.failed)return 0;
+    if(gl.failed)return 0;
     const int scaling=options && options->mode!=UPSCALE_OFF;
     GpuFrame frame;
     GpuResolve resolve;
-    const float *texture=scaling?
-        gpu_prepare_resolve(&frame,&resolve,scene,player,w,h,options,previous_ms):
-        gpu_prepare_frame(&frame,scene,player,w,h);
+    const float *concrete=scaling?gpu_prepare_resolve(&frame,&resolve,scene,player,w,h,options,previous_ms):
+                                  gpu_prepare_frame(&frame,scene,player,w,h);
     if(!scaling)gpu_reset_history();
-    if(!gpu.device && !init(texture)){description="hardware D3D11 feature level 11_0 unavailable";goto fail;}
+    if(!gl.context && !init(concrete))goto fail;
     const int sw=(int)frame.viewport.x,sh=(int)frame.viewport.y;
-    const int old_size=gpu.width==w && gpu.height==h && gpu.sw==sw && gpu.sh==sh && gpu.scaling==scaling;
-    if(!resize(w,h,sw,sh,scaling)){description="could not create GPU framebuffer";goto fail;}
-    if(scaling && !old_size)resolve.flags.y=0;
-    ID3D11DeviceContext *ctx=gpu.context;
-    const int next=1-gpu.back;
-    ID3D11UnorderedAccessView *targets[]={gpu.result.uav,scaling?gpu.depth[next].uav:NULL};
-    ID3D11UnorderedAccessView *none[2]={0};
-    ID3D11ShaderResourceView *unused[4]={0};
-    ID3D11DeviceContext_UpdateSubresource(ctx,(ID3D11Resource*)gpu.constants,0,NULL,&frame,0,0);
-    ID3D11DeviceContext_CSSetShader(ctx,gpu.shader,NULL,0);
-    ID3D11DeviceContext_CSSetConstantBuffers(ctx,0,1,&gpu.constants);
-    ID3D11ShaderResourceView *scene_textures[]={gpu.texture,gpu.room_texture};
-    ID3D11DeviceContext_CSSetShaderResources(ctx,0,2,scene_textures);
-    ID3D11DeviceContext_CSSetSamplers(ctx,0,1,&gpu.room_sampler);
-    ID3D11DeviceContext_CSSetUnorderedAccessViews(ctx,0,2,targets,NULL);
-    ID3D11DeviceContext_Dispatch(ctx,((UINT)sw+7)/8,((UINT)sh+7)/8,1);
-    ID3D11DeviceContext_CSSetUnorderedAccessViews(ctx,0,2,none,NULL);
-    ID3D11Texture2D *finished=gpu.result.texture;
+    if(resize(w,h,sw,sh,scaling) && scaling)resolve.flags.y=0;
+    const int next=1-gl.back;
+    snprintf(error,sizeof error,"OpenGL framebuffer or readback failed");
+    pBindFramebuffer(FRAMEBUFFER,gl.fbo);
+    if(!attachments(gl.color,scaling?gl.depth[next]:0))goto fail;
+    pUseProgram(gl.scene);
+    pBufferData(UNIFORM_BUFFER,sizeof frame,&frame,STREAM_DRAW);
+    bind_texture(0,gl.concrete);
+    bind_texture(1,gl.room);
+    glViewport(0,0,sw,sh);
+    glDrawArrays(GL_TRIANGLES,0,3);
     if(scaling){
-        ID3D11ShaderResourceView *inputs[]={gpu.result.srv,gpu.depth[next].srv,gpu.history[gpu.back].srv,gpu.depth[gpu.back].srv};
-        ID3D11DeviceContext_UpdateSubresource(ctx,(ID3D11Resource*)gpu.resolve_constants,0,NULL,&resolve,0,0);
-        ID3D11DeviceContext_CSSetShader(ctx,gpu.resolve,NULL,0);
-        ID3D11DeviceContext_CSSetConstantBuffers(ctx,0,1,&gpu.resolve_constants);
-        ID3D11DeviceContext_CSSetShaderResources(ctx,0,4,inputs);
-        ID3D11DeviceContext_CSSetUnorderedAccessViews(ctx,0,1,&gpu.history[next].uav,NULL);
-        ID3D11DeviceContext_Dispatch(ctx,((UINT)w+7)/8,((UINT)h+7)/8,1);
-        ID3D11DeviceContext_CSSetUnorderedAccessViews(ctx,0,1,none,NULL);
-        ID3D11DeviceContext_CSSetShaderResources(ctx,0,4,unused);
-        gpu.back=next;
-        finished=gpu.history[next].texture;
+        if(!attachments(gl.history[next],0))goto fail;
+        pUseProgram(gl.resolve);
+        pBufferData(UNIFORM_BUFFER,sizeof resolve,&resolve,STREAM_DRAW);
+        bind_texture(0,gl.color);
+        bind_texture(1,gl.depth[next]);
+        bind_texture(2,gl.history[gl.back]);
+        bind_texture(3,gl.depth[gl.back]);
+        glViewport(0,0,w,h);
+        glDrawArrays(GL_TRIANGLES,0,3);
+        gl.back=next;
     }
-    ID3D11DeviceContext_CopyResource(ctx,(ID3D11Resource*)gpu.readback,(ID3D11Resource*)finished);
-    D3D11_MAPPED_SUBRESOURCE read;
-    if(FAILED(ID3D11DeviceContext_Map(ctx,(ID3D11Resource*)gpu.readback,0,D3D11_MAP_READ,0,&read))){
-        description="GPU framebuffer readback failed";goto fail;
+    glReadBuffer(COLOR0);
+    glReadPixels(0,0,w,h,BGRA,GL_UNSIGNED_BYTE,pixels);
+    if(glGetError()!=GL_NO_ERROR)goto fail;
+    for(int y=0;y<h/2;y++){
+        uint32_t *top=pixels+(size_t)y*w,*bottom=pixels+(size_t)(h-1-y)*w;
+        for(int x=0;x<w;x++){
+            const uint32_t swap=top[x];
+            top[x]=bottom[x]&0xffffffu;
+            bottom[x]=swap&0xffffffu;
+        }
     }
-    for(int y=0;y<h;y++)
-        memcpy(pixels+(size_t)y*w,(char*)read.pData+(size_t)y*read.RowPitch,(size_t)w*sizeof *pixels);
-    ID3D11DeviceContext_Unmap(ctx,(ID3D11Resource*)gpu.readback,0);
-    description=NULL;
+    if(h&1)for(int x=0;x<w;x++)pixels[(size_t)(h/2)*w+x]&=0xffffffu;
+    error[0]=0;
     return 1;
 fail:
     gpu_close();
-    gpu.failed=1;
+    gl.failed=1;
     return 0;
 }
 
 int gpu_draw(const Scene *scene,const Player *player,uint32_t *pixels,int w,int h){
     return draw(scene,player,pixels,w,h,NULL,0);
 }
+
 int gpu_draw_scaled(const Scene *scene,const Player *player,uint32_t *pixels,int w,int h,
                     const RenderOptions *options,float previous_ms){
     return draw(scene,player,pixels,w,h,options,previous_ms);
 }
-int gpu_source_height(void){return gpu.sh;}
 
+int gpu_source_height(void){return gl.sh;}
