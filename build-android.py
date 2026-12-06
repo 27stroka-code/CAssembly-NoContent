@@ -20,35 +20,26 @@ def text(path):
 def make_page():
     web = ROOT / "build/android/web"
     android = ROOT / "android"
-    page = text(web / "index.html").replace('<html lang="en">', '<html lang="ru">')
+    page = text(web / "index.html")
     page = page.replace("</style>", text(android / "touch.css") + text(android / "menu.css") + "\n</style>")
     page = page.replace('<option value="4">1920×1080 (1080p)</option>', '')
     play = '<button id="play" disabled>Play</button>'
     page = page.replace(play, "").replace('<select id="quality">', '<select id="quality"><option value="-1" selected>240×135</option>')
     page = page.replace('<output id="fps" aria-label="Frames per second"></output>', "")
-    page = page.replace("Render world on GPU</label>", "Рендер мира на GPU</label>")
-    page = page.replace("Compatible GPU renderer</label>", "Совместимый рендер GPU</label>")
     page = page.replace('<script src="./gpu.js" defer></script>', '')
-    for en, ru in (("Resolution", "Разрешение"), ("Indirect light", "Непрямой свет"),
-                   ("Mirror", "Отражения"), ("Third person", "Вид от третьего лица"),
-                   ("Load mod (.wasm)", "Открыть мод .wasm"),
-                   ("Upscaling", "Апскейлинг"), ("Internal scale", "Масштаб рендера"),
-                   ("Sharpness", "Резкость"), ("Target FPS", "Целевой FPS"),
-                   ("CPU texture streaming", "Стриминг текстур CPU")):
-        page = page.replace(en, ru)
     touch_controls = """
 <div class="mobile-top">
   <output id="fps" aria-label="FPS"></output>
-  <button id="mobile-settings" aria-controls="launcher">Меню</button>
+  <button id="mobile-settings" aria-controls="launcher">Menu</button>
 """ + play + """
 </div>
-<div id="move-stick" class="stick" aria-label="Движение"><span></span></div>
-<div id="look-stick" class="stick" aria-label="Камера"><span></span></div>
+<div id="move-stick" class="stick" aria-label="Move"><span></span></div>
+<div id="look-stick" class="stick" aria-label="Look"><span></span></div>
 <div class="touch-actions">
-  <button class="touch-action" id="touch-sprint" aria-pressed="false">Спринт</button>
-  <button class="touch-action" id="touch-jump">Прыжок</button>
-  <button class="touch-action" id="touch-crouch" aria-pressed="false">Присед</button>
-  <button class="touch-action" id="touch-push">Толкнуть</button>
+  <button class="touch-action" id="touch-sprint" aria-pressed="false">Sprint</button>
+  <button class="touch-action" id="touch-jump">Jump</button>
+  <button class="touch-action" id="touch-crouch" aria-pressed="false">Crouch</button>
+  <button class="touch-action" id="touch-push">Push</button>
 </div>
 """
     inline = []

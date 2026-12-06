@@ -21,7 +21,7 @@ main h1,main>p:not(#status){display:none}
 #look-stick{right:var(--look-inset);width:var(--look-stick-size);height:var(--look-stick-size)}
 .stick span{height:36%;width:36%;border-radius:50%;background:#d4e7bcad;pointer-events:none}
 .stick::after{position:absolute;bottom:8%;width:100%;text-align:center;font-size:clamp(9px,2.6vh,13px);color:#f4f9ed;pointer-events:none}
-#move-stick::after{content:"Движение"}#look-stick::after{content:"Камера"}
+#move-stick::after{content:"Move"}#look-stick::after{content:"Look"}
 .touch-actions{position:absolute;bottom:var(--stick-bottom);right:calc(var(--look-inset) + var(--look-stick-size) + 9px);display:grid;grid-template-columns:auto auto;gap:6px}
 .touch-action{font-size:clamp(11px,3.4vh,15px);min-height:34px}
 .touch-action[aria-pressed="true"]{background:#b6d997;color:#121c0d}

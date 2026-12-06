@@ -54,7 +54,7 @@
         try {
             localStorage.setItem(prefix + key, JSON.stringify(data));
         } catch {
-            notice("menu-error", "Память недоступна. Изменения сохранятся до закрытия игры.");
+            notice("menu-error", "Storage is unavailable. Changes last until the game closes.");
         }
     }
 
@@ -111,7 +111,7 @@
         const data = slots.get(id);
         if (data) {
             if (!restore(data)) {
-                notice("menu-error", "Не удалось открыть сессию " + id + ".");
+                notice("menu-error", "Could not open session " + id + ".");
                 showWindow(home);
                 return false;
             }
@@ -161,8 +161,8 @@
             const button = document.createElement("button");
             const data = slots.get(id);
             button.textContent = data
-                ? "Сессия " + id + " · " + (data.modName || "First Room")
-                : "Новая сессия " + id;
+                ? "Session " + id + " · " + (data.modName || "First Room")
+                : "New session " + id;
             button.disabled = !ready;
             button.setAttribute("aria-pressed", id === selected);
             button.addEventListener("click", () => {
@@ -174,7 +174,7 @@
     }
 
     function showMod() {
-        get("mod-current").textContent = "Текущая сцена · " + (modName || "First Room");
+        get("mod-current").textContent = "Current scene · " + (modName || "First Room");
     }
 
     for (const input of settings) input.addEventListener("change", rememberSettings);
@@ -214,15 +214,15 @@
         },
         failed(message) {
             showWindow(home);
-            notice("menu-error", "Не удалось загрузить игру: " + message);
+            notice("menu-error", "Could not load the game: " + message);
         },
         inGame() { return launcher.hidden; },
         gameFailed(message) {
             openMenu();
-            notice("menu-error", "Не удалось начать игру: " + message);
+            notice("menu-error", "Could not start the game: " + message);
         },
         modResult(name, error) {
-            notice("mod-feedback", error || "Мод загружен.");
+            notice("mod-feedback", error || "Mod loaded.");
             if (!name) return;
             modName = name;
             if (!slot) slot = slotIds.find(id => !slots.has(id)) || 1;
