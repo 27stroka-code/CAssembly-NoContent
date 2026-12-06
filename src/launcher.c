@@ -290,7 +290,11 @@ void load_options(Options *o){
         if(fgets(path,sizeof path,file)){
             path[strcspn(path,"\r\n")]=0;
             if(path[0]=='P') strcpy(o->mod,path+1);
-            if(fgets(path,sizeof path,file) && path[0]=='G')o->gpu_mod=path[1]=='1';
+            if(fgets(path,sizeof path,file) && path[0]=='G'){
+                int renderer;
+                if(sscanf(path+1,"%d",&renderer)==1 && renderer>=-1 && renderer<=1)
+                    o->gpu_mod=renderer;
+            }
             RenderOptions r;
             if(fgets(path,sizeof path,file) &&
                sscanf(path,"U%d %d %d %d %d",&r.mode,&r.scale,&r.sharpen,&r.stream,&r.fps)==5 &&
@@ -307,7 +311,7 @@ int save_options(const Options *o){
     if(!file) return 0;
     int ok=fprintf(file,"FA1 %u %d %d %d %d %d %.8g %.8g %u %u %u %u %u\nP%s\nG%d\nU%d %d %d %d %d\n",
                    o->quality,o->gi,o->mirror,o->third,o->hud,o->slot,o->sensitivity,o->fov,
-                   o->keys[0],o->keys[1],o->keys[2],o->keys[3],o->keys[4],o->mod,o->gpu_mod>0,
+                   o->keys[0],o->keys[1],o->keys[2],o->keys[3],o->keys[4],o->mod,o->gpu_mod,
                    o->render.mode,o->render.scale,o->render.sharpen,o->render.stream,o->render.fps)>0;
     return publish("settings.ca.tmp","settings.ca",file,ok);
 }
@@ -420,6 +424,7 @@ static void settings(Options *o,int windows){
         if(windows) printf("6 Mouse sensitivity: %.4f\n7 HUD: %s\n",o->sensitivity,o->hud?"on":"off");
         printf("8 Upscaling: %s, scale %d%%, sharpness %d, target %d FPS\n9 CPU texture streaming: %s\n",
                upscale_names[o->render.mode],o->render.scale,o->render.sharpen,o->render.fps,o->render.stream?"on":"off");
+        if(windows)printf("10 Renderer: %s\n",o->gpu_mod>0?"GPU (Direct3D 11)":o->gpu_mod<0?"CPU":"Auto");
         printf("0 Back\n> ");
         if(!line(text,sizeof text) || !strcmp(text,"0")) return;
         if(!strcmp(text,"1")){
@@ -452,21 +457,26 @@ static void settings(Options *o,int windows){
                r.sharpen<0 || r.sharpen>100)continue;
             o->render=r;
         }else if(!strcmp(text,"9"))o->render.stream=!o->render.stream;
-        else continue;
+        else if(windows && !strcmp(text,"10")){
+            printf("1 Auto\n2 CPU\n3 GPU (Direct3D 11)\n0 Back\n> ");
+            if(!line(text,sizeof text))return;
+            if(!strcmp(text,"1"))o->gpu_mod=0;
+            else if(!strcmp(text,"2"))o->gpu_mod=-1;
+            else if(!strcmp(text,"3"))o->gpu_mod=1;
+            else continue;
+        }else continue;
         store_options(o);
     }
 }
 
-static void mods(Options *o,int windows){
+static void mods(Options *o){
     char text[1024];
     printf("Mod: %s\n1 Demo crates\n2 Select .wasm by path\n3 No world mod\n",
            o->mod[0]?o->mod:"none");
-    if(windows)printf("4 GPU Renderer: %s\n",o->gpu_mod>0?"on":"off");
     printf("0 Back\n> ");
     if(!line(text,sizeof text)) return;
     if(!strcmp(text,"1")) copy_mod(o,"mods/first-room.wasm");
     else if(!strcmp(text,"3")) o->mod[0]=0;
-    else if(windows && !strcmp(text,"4"))o->gpu_mod=!(o->gpu_mod>0);
     else if(!strcmp(text,"2")){
         printf("Path (relative to the game or absolute): ");
         if(!line(text,sizeof text) || !text[0])return;
@@ -504,7 +514,7 @@ int menu(Options *o,int windows){
                 store_options(o);
                 return FA_PLAY;
             }
-        }else if(!strcmp(text,"3"))mods(o,windows);
+        }else if(!strcmp(text,"3"))mods(o);
         else if(!strcmp(text,"4"))settings(o,windows);
         else if(!strcmp(text,"5"))return FA_BENCH;
         else if(!strcmp(text,"7"))choose_map(o);

@@ -149,17 +149,10 @@ static void move_light(float dt) {
 }
 
 
-static int gpu_addon,gpu_active,gpu_failed;
+static int gpu_active,gpu_failed;
 
 static void setup_renderer(void){
-    gpu_addon=gpu_active=gpu_failed=0;
-    if(options.gpu_mod>0){
-        Scene mod;
-        ModError error;
-        scene_init(&mod);
-        if(mod_load_file(&mod,"mods/gpu-render.wasm",&error))gpu_addon=mod.gpu_render;
-        else fprintf(stderr,"GPU mod: %s. Using CPU.\n",error.reason);
-    }
+    gpu_active=gpu_failed=0;
 }
 
 static float last_render_ms;
@@ -167,7 +160,7 @@ static float last_render_ms;
 static void draw_frame(const Player *p){
     const double start=now();
     const int upscaling=options.render.mode!=UPSCALE_OFF;
-    const int wanted=options.gpu_mod>=0 && (upscaling || gpu_addon || scene.gpu_render);
+    const int wanted=options.gpu_mod>=0 && (options.gpu_mod>0 || upscaling || scene.gpu_render);
     gpu_active=wanted && !gpu_failed && gpu_draw_scaled(&scene,p,framebuffer,width,height,&options.render,last_render_ms);
     if(!gpu_active){
         if(wanted && !gpu_failed){
