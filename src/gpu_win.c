@@ -22,43 +22,37 @@
     X(void, UseProgram, (GLuint)) \
     X(GLint, GetUniformLocation, (GLuint, const char*)) \
     X(void, Uniform1i, (GLint, GLint)) \
-    X(GLuint, GetUniformBlockIndex, (GLuint, const char*)) \
-    X(void, UniformBlockBinding, (GLuint, GLuint, GLuint)) \
-    X(void, GenBuffers, (GLsizei, GLuint*)) \
-    X(void, BindBuffer, (GLenum, GLuint)) \
-    X(void, BufferData, (GLenum, ptrdiff_t, const void*, GLenum)) \
-    X(void, BindBufferBase, (GLenum, GLuint, GLuint)) \
+    X(void, Uniform4fv, (GLint, GLsizei, const GLfloat*)) \
+    X(void, Uniform4iv, (GLint, GLsizei, const GLint*)) \
     X(void, GenFramebuffers, (GLsizei, GLuint*)) \
     X(void, BindFramebuffer, (GLenum, GLuint)) \
     X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
     X(GLenum, CheckFramebufferStatus, (GLenum)) \
     X(void, DrawBuffers, (GLsizei, const GLenum*)) \
-    X(void, ActiveTexture, (GLenum)) \
-    X(void, GenVertexArrays, (GLsizei, GLuint*)) \
-    X(void, BindVertexArray, (GLuint))
+    X(void, ActiveTexture, (GLenum))
 #define DECLARE(result, name, args) static result (APIENTRY *p##name) args;
 GL_PROCS(DECLARE)
 #undef DECLARE
 
 enum {
     VERTEX_SHADER=0x8B31, FRAGMENT_SHADER=0x8B30, COMPILE_STATUS=0x8B81,
-    LINK_STATUS=0x8B82, UNIFORM_BUFFER=0x8A11, STREAM_DRAW=0x88E0,
+    LINK_STATUS=0x8B82,
     FRAMEBUFFER=0x8D40, FRAMEBUFFER_COMPLETE=0x8CD5, COLOR0=0x8CE0,
-    TEXTURE0=0x84C0, RGBA8=0x8058, R32F=0x822E, SRGB8_ALPHA8=0x8C43,
-    TEXTURE_MAX_LEVEL=0x813D, BGRA=0x80E1
+    TEXTURE0=0x84C0, RGBA8=0x8058, SRGB8_ALPHA8=0x8C43,
+    CLAMP_TO_EDGE=0x812F, BGRA=0x80E1
 };
 
 static struct {
     HWND window;
     HDC dc;
     HGLRC context;
-    GLuint scene,resolve,fbo,ubo,vao;
+    GLuint scene,resolve,fbo;
     GLuint concrete,room,color,depth[2],history[2];
     int width,height,sw,sh,back,scaling,failed;
 } gl;
 static char error[512];
 
-const char *gpu_description(void){return error[0]?error:"hardware OpenGL 3.3";}
+const char *gpu_description(void){return error[0]?error:"hardware OpenGL 2.1";}
 
 void gpu_close(void){
     if(gl.context){wglMakeCurrent(NULL,NULL);wglDeleteContext(gl.context);}
@@ -80,10 +74,8 @@ static GLuint shader(GLenum type,const char *source){
     return 0;
 }
 
-static GLuint program(const char *fragment,const char *block){
-    static const char vertex[]="#version 330 core\n"
-        "void main(){vec2 pos=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
-        "gl_Position=vec4(pos*2.0-1.0,0.0,1.0);}";
+static GLuint program(const char *fragment){
+    static const char vertex[]="#version 120\nvoid main(){gl_Position=gl_Vertex;}";
     const GLuint vs=shader(VERTEX_SHADER,vertex);
     if(!vs)return 0;
     const GLuint fs=shader(FRAGMENT_SHADER,fragment);
@@ -97,9 +89,6 @@ static GLuint program(const char *fragment,const char *block){
     GLint ok=0;
     pGetProgramiv(id,LINK_STATUS,&ok);
     if(!ok){pGetProgramInfoLog(id,sizeof error,NULL,error);return 0;}
-    const GLuint index=pGetUniformBlockIndex(id,block);
-    if(index==(GLuint)-1){snprintf(error,sizeof error,"OpenGL uniform block %s missing",block);return 0;}
-    pUniformBlockBinding(id,index,0);
     return id;
 }
 
@@ -120,7 +109,7 @@ static GLuint texture(GLint filter,GLint wrap){
 }
 
 static int init(const float *concrete){
-    snprintf(error,sizeof error,"Could not initialize hardware OpenGL 3.3");
+    snprintf(error,sizeof error,"Could not initialize hardware OpenGL 2.1");
     static const char class_name[]="CAssemblyOpenGLContext";
     const HINSTANCE instance=GetModuleHandleA(NULL);
     WNDCLASSA window_class={0};
@@ -145,24 +134,21 @@ static int init(const float *concrete){
     if(!gl.context || !wglMakeCurrent(gl.dc,gl.context))return 0;
     int major=0,minor=0;
     const char *version=(const char*)glGetString(GL_VERSION);
-    if(!version || sscanf(version,"%d.%d",&major,&minor)!=2 || major<3 || (major==3 && minor<3))return 0;
+    if(!version || sscanf(version,"%d.%d",&major,&minor)!=2 || major<2 || (major==2 && minor<1))return 0;
 #define LOAD(result,name,args) do{ \
-        const PROC address=wglGetProcAddress("gl" #name); \
+        PROC address=wglGetProcAddress("gl" #name); \
+        if((uintptr_t)address<=3 || (uintptr_t)address==UINTPTR_MAX) \
+            address=wglGetProcAddress("gl" #name "EXT"); \
         if((uintptr_t)address<=3 || (uintptr_t)address==UINTPTR_MAX)return 0; \
         p##name=(result (APIENTRY *)args)address; \
     }while(0);
     GL_PROCS(LOAD)
 #undef LOAD
-    gl.scene=program(scene_source,"Frame");
+    gl.scene=program(scene_source);
     if(!gl.scene)return 0;
-    gl.resolve=program(resolve_source,"Resolve");
+    gl.resolve=program(resolve_source);
     if(!gl.resolve)return 0;
     pGenFramebuffers(1,&gl.fbo);
-    pGenBuffers(1,&gl.ubo);
-    pGenVertexArrays(1,&gl.vao);
-    pBindVertexArray(gl.vao);
-    pBindBuffer(UNIFORM_BUFFER,gl.ubo);
-    pBindBufferBase(UNIFORM_BUFFER,0,gl.ubo);
     pUseProgram(gl.scene);
     pUniform1i(pGetUniformLocation(gl.scene,"concrete"),0);
     pUniform1i(pGetUniformLocation(gl.scene,"roomConcrete"),1);
@@ -170,13 +156,15 @@ static int init(const float *concrete){
     const char *inputs[]={"source","depth","history","oldDepth"};
     for(int i=0;i<4;i++)pUniform1i(pGetUniformLocation(gl.resolve,inputs[i]),i);
     gl.concrete=texture(GL_NEAREST,GL_REPEAT);
-    glTexImage2D(GL_TEXTURE_2D,0,R32F,128,128,0,GL_RED,GL_FLOAT,concrete);
-    gl.room=texture(GL_LINEAR,GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D,TEXTURE_MAX_LEVEL,9);
+    uint16_t classic[128*128];
+    for(size_t i=0;i<sizeof classic/sizeof *classic;i++)
+        classic[i]=(uint16_t)(concrete[i]*32767.5f+.5f);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE16,128,128,0,GL_LUMINANCE,GL_UNSIGNED_SHORT,classic);
+    gl.room=texture(GL_NEAREST,GL_REPEAT);
+    glTexImage2D(GL_TEXTURE_2D,0,SRGB8_ALPHA8,1024,512,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
     const uint32_t *pixels=room_concrete_atlas();
-    for(int level=0,size=512;level<10;level++,size/=2){
-        glTexImage2D(GL_TEXTURE_2D,level,SRGB8_ALPHA8,size,size,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+    for(int size=512;size;size/=2){
+        glTexSubImage2D(GL_TEXTURE_2D,0,1024-2*size,0,size,size,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
         pixels+=size*size;
     }
     glDisable(GL_DITHER);
@@ -184,7 +172,7 @@ static int init(const float *concrete){
 }
 
 static GLuint target(int w,int h,GLint filter){
-    const GLuint id=texture(filter,0x812F); /* GL_CLAMP_TO_EDGE */
+    const GLuint id=texture(filter,CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D,0,RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
     return id;
 }
@@ -213,6 +201,43 @@ static int attachments(GLuint color,GLuint depth){
     return pCheckFramebufferStatus(FRAMEBUFFER)==FRAMEBUFFER_COMPLETE;
 }
 
+
+typedef struct { const char *name; size_t offset; GLsizei count; } Uniform;
+#define U(type,name,member,count) {name,offsetof(type,member),count}
+static const Uniform frame_uniforms[]={
+    U(GpuFrame,"camera",camera,1),U(GpuFrame,"forward",forward,1),
+    U(GpuFrame,"right",right,1),U(GpuFrame,"up",up,1),
+    U(GpuFrame,"roomLo",room.lo,1),U(GpuFrame,"roomHi",room.hi,1),
+    U(GpuFrame,"avatarLo",avatar.lo,1),U(GpuFrame,"avatarHi",avatar.hi,1),
+    U(GpuFrame,"decor",decor_scale,1),U(GpuFrame,"view",viewport,1),
+    U(GpuFrame,"boxLo[0]",box_lo,12),U(GpuFrame,"boxHi[0]",box_hi,12),
+    U(GpuFrame,"boxColor[0]",box_color,12),U(GpuFrame,"lampAt[0]",lamp_at,4),
+    U(GpuFrame,"lampColor[0]",lamp_color,4),U(GpuFrame,"patchAt[0]",patch_at,2),
+    U(GpuFrame,"bounce[0]",patch_bounce,2),U(GpuFrame,"triangles[0]",triangles,120)
+};
+static const Uniform resolve_uniforms[]={
+    U(GpuResolve,"sizes",sizes,1),U(GpuResolve,"flags",flags,1),
+    U(GpuResolve,"delta",delta,1),U(GpuResolve,"forward",forward,1),
+    U(GpuResolve,"right",right,1),U(GpuResolve,"up",up,1),
+    U(GpuResolve,"oldForward",old_forward,1),U(GpuResolve,"oldRight",old_right,1),
+    U(GpuResolve,"oldUp",old_up,1),U(GpuResolve,"boxDelta[0]",box_delta,12)
+};
+#undef U
+
+static void uniforms(GLuint program,const void *data,const Uniform *layout,size_t count){
+    for(size_t i=0;i<count;i++)
+        pUniform4fv(pGetUniformLocation(program,layout[i].name),layout[i].count,
+                    (const GLfloat*)((const char*)data+layout[i].offset));
+}
+
+static void triangle(void){
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-1,-1);
+    glVertex2f(3,-1);
+    glVertex2f(-1,3);
+    glEnd();
+}
+
 static int draw(const Scene *scene,const Player *player,uint32_t *pixels,int w,int h,
                 const RenderOptions *options,float previous_ms){
     if(gl.failed)return 0;
@@ -230,21 +255,22 @@ static int draw(const Scene *scene,const Player *player,uint32_t *pixels,int w,i
     pBindFramebuffer(FRAMEBUFFER,gl.fbo);
     if(!attachments(gl.color,scaling?gl.depth[next]:0))goto fail;
     pUseProgram(gl.scene);
-    pBufferData(UNIFORM_BUFFER,sizeof frame,&frame,STREAM_DRAW);
+    uniforms(gl.scene,&frame,frame_uniforms,sizeof frame_uniforms/sizeof *frame_uniforms);
+    pUniform4iv(pGetUniformLocation(gl.scene,"counts"),1,frame.counts);
     bind_texture(0,gl.concrete);
     bind_texture(1,gl.room);
     glViewport(0,0,sw,sh);
-    glDrawArrays(GL_TRIANGLES,0,3);
+    triangle();
     if(scaling){
         if(!attachments(gl.history[next],0))goto fail;
         pUseProgram(gl.resolve);
-        pBufferData(UNIFORM_BUFFER,sizeof resolve,&resolve,STREAM_DRAW);
+        uniforms(gl.resolve,&resolve,resolve_uniforms,sizeof resolve_uniforms/sizeof *resolve_uniforms);
         bind_texture(0,gl.color);
         bind_texture(1,gl.depth[next]);
         bind_texture(2,gl.history[gl.back]);
         bind_texture(3,gl.depth[gl.back]);
         glViewport(0,0,w,h);
-        glDrawArrays(GL_TRIANGLES,0,3);
+        triangle();
         gl.back=next;
     }
     glReadBuffer(COLOR0);

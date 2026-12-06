@@ -293,7 +293,7 @@ int main(int argc,char **argv){
         double start=now();
         if(restored<0 || (!restored && !load_room(&o,&o.map,&s))){if(!interactive)return 2;continue;}
         if(!restored)player_spawn(&p,&s);
-        if(o.gpu_mod>0 || (o.gpu_mod>=0 && s.gpu_render))fputs("GPU Renderer requires Windows OpenGL 3.3; using CPU.\n",stderr);
+        if(o.gpu_mod>0 || (o.gpu_mod>=0 && s.gpu_render))fputs("GPU Renderer requires Windows OpenGL 2.1; using CPU.\n",stderr);
         if(action==FA_BENCH){
             describe_generation(stdout,&s,(now()-start)*1000.);
             benchmark(&s,&p,o.quality,&o.render);

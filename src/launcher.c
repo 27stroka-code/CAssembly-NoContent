@@ -424,7 +424,7 @@ static void settings(Options *o,int windows){
         if(windows) printf("6 Mouse sensitivity: %.4f\n7 HUD: %s\n",o->sensitivity,o->hud?"on":"off");
         printf("8 Upscaling: %s, scale %d%%, sharpness %d, target %d FPS\n9 CPU texture streaming: %s\n",
                upscale_names[o->render.mode],o->render.scale,o->render.sharpen,o->render.fps,o->render.stream?"on":"off");
-        if(windows)printf("10 Renderer: %s\n",o->gpu_mod>0?"GPU (OpenGL 3.3)":o->gpu_mod<0?"CPU":"Auto");
+        if(windows)printf("10 Renderer: %s\n",o->gpu_mod>0?"GPU (OpenGL 2.1)":o->gpu_mod<0?"CPU":"Auto");
         printf("0 Back\n> ");
         if(!line(text,sizeof text) || !strcmp(text,"0")) return;
         if(!strcmp(text,"1")){
@@ -458,7 +458,7 @@ static void settings(Options *o,int windows){
             o->render=r;
         }else if(!strcmp(text,"9"))o->render.stream=!o->render.stream;
         else if(windows && !strcmp(text,"10")){
-            printf("1 Auto\n2 CPU\n3 GPU (OpenGL 3.3)\n0 Back\n> ");
+            printf("1 Auto\n2 CPU\n3 GPU (OpenGL 2.1)\n0 Back\n> ");
             if(!line(text,sizeof text))return;
             if(!strcmp(text,"1"))o->gpu_mod=0;
             else if(!strcmp(text,"2"))o->gpu_mod=-1;
